@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Проверка связи</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#141633;color:#fff6e0;font:17px/1.45 system-ui,sans-serif}
+  main{max-width:340px;padding:24px}
+  h1{font-size:20px;margin:0 0 14px}
+  p{margin:0 0 12px}
+  .ok{color:#7dd3c0}.bad{color:#ff9a8c}.muted{color:#9da2d4;font-size:14px}
+  button{margin-top:8px;font:inherit;padding:12px 18px;border:0;background:#ff6b5a;color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <h1>Проверка связи</h1>
+  <p>Страница открылась. Теперь качаю файл на 2&nbsp;МБ (probe.bin).</p>
+  <p id="state">Загружено 0 КБ…</p>
+  <p class="muted">Сделай снимок экрана с результатом и пришли его.</p>
+  <button id="again" hidden>Ещё раз</button>
+</main>
+<script>
+(function () {
+  var state = document.getElementById('state');
+  var again = document.getElementById('again');
+  function fmt(n) { return n.toFixed(1).replace('.', ','); }
+  function run() {
+    again.hidden = true;
+    state.className = '';
+    state.textContent = 'Загружено 0 КБ…';
+    var ctrl = new AbortController();
+    var t0 = performance.now();
+    var got = 0;
+    var timer = setTimeout(function () { ctrl.abort(); }, 20000);
+    fetch('probe.bin?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal })
+      .then(function (res) {
+        if (!res.ok) throw new Error('ответ сервера ' + res.status);
+        if (!res.body || !res.body.getReader) return res.arrayBuffer().then(function (b) { got = b.byteLength; });
+        var reader = res.body.getReader();
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return;
+            got += r.value.byteLength;
+            state.textContent = 'Загружено ' + Math.round(got / 1024) + ' КБ…';
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .then(function () {
+        clearTimeout(timer);
+        var sec = (performance.now() - t0) / 1000;
+        state.className = 'ok';
+        state.textContent = 'Связь в порядке: ' + fmt(got / 1048576) + ' МБ за ' + fmt(sec) + ' с';
+        again.hidden = false;
+      })
+      .catch(function (e) {
+        clearTimeout(timer);
+        var why = e && e.name === 'AbortError' ? 'за 20 секунд пришло только ' + Math.round(got / 1024) + ' КБ' : (e && e.message) || 'ошибка сети';
+        state.className = 'bad';
+        state.textContent = 'Не загрузилось: ' + why;
+        again.hidden = false;
+      });
+  }
+  again.addEventListener('click', run);
+  run();
+})();
+</script>
+</body>
+</html>
